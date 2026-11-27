@@ -1,0 +1,45 @@
+
+# Deep Learning
+torch
+torchvision
+
+# Data Engineering
+numpy
+pandas
+scipy
+pillow
+albumentations
+scikit-learn
+
+# Computer Vision
+opencv-python
+ultralytics
+scikit-image
+
+# Model Evaluation
+torchmetrics
+matplotlib
+seaborn
+
+# Model Optimization
+onnx
+onnxruntime
+
+# Backend
+fastapi
+uvicorn
+python-multipart
+pydantic
+
+# Configuration and Utilities
+pyyaml
+tqdm
+python-dotenv
+
+# Training and Experiments
+tensorboard
+jupyterlab
+
+# Testing
+pytest
+httpx

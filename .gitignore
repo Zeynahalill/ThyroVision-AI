@@ -1,0 +1,44 @@
+
+# ThyroVision AI
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Dataset
+data/raw/*
+data/processed/*
+data/splits/*
+!data/**/.gitkeep
+
+# Model weights
+*.pt
+*.pth
+*.onnx
+*.ckpt
+training/checkpoints/*
+!training/checkpoints/.gitkeep
+
+# Training outputs
+runs/
+wandb/
+*.log
+
+# Frontend
+node_modules/
+dist/
+build/
+
+# Environment
+.env
+.env.local
+
+# IDE
+.vscode/
+.idea/
+
+# Cache
+.pytest_cache/
+.ipynb_checkpoints/
