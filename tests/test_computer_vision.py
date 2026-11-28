@@ -340,3 +340,80 @@ def test_shape_ratios_are_not_clipped_on_convex_masks():
     (n,) = measure_mask(m)
     assert 0.97 < n.solidity < 1.0
     assert n.circularity == pytest.approx(0.904, abs=0.03)  # true value for a 60x35 ellipse
+
+
+# ---------- pipeline (fake models: no torch, no weights needed) ----------
+
+import json  # noqa: E402
+
+from computer_vision.pipeline import Analyzer, Detection, decode_image, encode_png  # noqa: E402
+
+
+class FakeSegmenter:
+    name = "fake_unet"
+
+    def __init__(self, mask):
+        self.mask = mask
+
+    def predict(self, image, threshold=0.5):
+        return self.mask
+
+
+class FakeDetector:
+    name = "fake_yolo"
+
+    def __init__(self, dets):
+        self.dets = dets
+
+    def __call__(self, image, conf=0.5):
+        return [d for d in self.dets if d.confidence >= conf]
+
+
+IMAGE = np.full((200, 300), 90, np.uint8)
+DETS = [
+    Detection((21, 29, 81, 91), 0.92),  # agrees with nodule 1 (20,30,60,60)
+    Detection((150, 150, 170, 170), 0.40),  # below default conf 0.5
+]
+
+
+def test_analyzer_needs_a_model():
+    with pytest.raises(ValueError):
+        Analyzer()
+
+
+def test_analyze_with_mask_and_detector():
+    res = Analyzer(FakeSegmenter(two_nodule_mask()), FakeDetector(DETS)).analyze(IMAGE)
+    body = res.to_dict()
+    json.dumps(body)  # must be JSON-serialisable for the API
+    assert body["unit"] == "px" and body["nodule_count"] == 2
+    assert body["image_size"] == {"height": 200, "width": 300}
+    n1, n2 = body["nodules"]
+    assert n1["source"] == "mask" and n1["id"] == 1 and n1["area"] == 3600
+    assert n1["detection_confidence"] == pytest.approx(0.92)
+    assert n2["detection_confidence"] is None  # no YOLO box on nodule 2
+    assert len(body["detections"]) == 1  # the 0.40 box was filtered
+    assert set(body["models"]) == {"segmentation", "detection"}
+    assert res.overlay.shape == (200, 300, 3)
+    assert "disclaimer" in body
+
+
+def test_analyze_detector_only_in_mm():
+    res = Analyzer(detector=FakeDetector(DETS)).analyze(IMAGE, mm_per_px=0.1, det_conf=0.3)
+    body = res.to_dict()
+    assert body["unit"] == "mm" and res.mask is None
+    big, small = body["nodules"]  # largest box first
+    assert big["source"] == "box" and big["width"] == pytest.approx(6.0) and big["height"] == pytest.approx(6.2)
+    assert small["width"] == pytest.approx(2.0)
+
+
+def test_analyze_with_external_mask_skips_segmenter():
+    res = Analyzer(detector=FakeDetector([])).analyze(IMAGE, pred_mask=two_nodule_mask())
+    assert res.models["segmentation"] == "external" and len(res.nodules) == 2
+
+
+def test_image_bytes_roundtrip():
+    png = encode_png(cv2.cvtColor(IMAGE, cv2.COLOR_GRAY2BGR))
+    assert png[:8] == b"\x89PNG\r\n\x1a\n"
+    assert np.array_equal(decode_image(png), IMAGE)
+    with pytest.raises(ValueError):
+        decode_image(b"not an image")
