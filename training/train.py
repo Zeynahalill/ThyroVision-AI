@@ -1,4 +1,3 @@
-
 import argparse
 import csv
 import random
@@ -9,6 +8,8 @@ import numpy as np
 import torch
 
 from models.baseline.unet import UNet
+from models.advanced.attention_unet import AttentionUNet
+from models.advanced.unet_plus_plus import UNetPlusPlus
 from training.losses import BCEDiceLoss
 from training.validation import validate
 from data_engineering import get_dataloaders
@@ -23,6 +24,35 @@ def set_seed(seed=42):
 
     if torch.cuda.is_available():
         torch.cuda.manual_seed_all(seed)
+
+
+def build_model(model_name, use_residual=False):
+    """Instantiate the selected segmentation architecture."""
+
+    if model_name == "unet":
+        return UNet(
+            in_channels=1,
+            out_channels=1,
+            features=(32, 64, 128, 256)
+        )
+
+    if model_name == "attention_unet":
+        return AttentionUNet(
+            in_channels=1,
+            out_channels=1,
+            features=(32, 64, 128, 256),
+            use_residual=use_residual
+        )
+
+    if model_name == "unet_plus_plus":
+        return UNetPlusPlus(
+            in_channels=1,
+            out_channels=1,
+            features=(32, 64, 128, 256),
+            use_residual=use_residual
+        )
+
+    raise ValueError(f"Unknown model: {model_name}")
 
 
 def train_one_epoch(
@@ -96,11 +126,13 @@ def main(args):
 
     # Display hardware information
     print("=" * 55)
-    print("ThyroVision AI - Baseline U-Net Training")
+    print(f"ThyroVision AI - Training ({args.model})")
     print("=" * 55)
     print("GPU:", torch.cuda.get_device_name(0))
     print("PyTorch:", torch.__version__)
     print("CUDA:", torch.version.cuda)
+    print("Model:", args.model)
+    print("Residual Blocks:", args.use_residual)
     print("Epochs:", args.epochs)
     print("Batch size:", args.batch_size)
     print("Image size:", args.image_size)
@@ -114,11 +146,10 @@ def main(args):
     train_loader = loaders["train"]
     val_loader = loaders["val"]
 
-    # Initialize the baseline segmentation model
-    model = UNet(
-        in_channels=1,
-        out_channels=1,
-        features=(32, 64, 128, 256)
+    # Initialize the selected segmentation model
+    model = build_model(
+        args.model,
+        use_residual=args.use_residual
     ).to(device)
 
     # Initialize the combined segmentation loss
@@ -227,6 +258,8 @@ def main(args):
             "train_loss": train_loss,
             "val_loss": metrics["loss"],
             "model_config": {
+                "model": args.model,
+                "use_residual": args.use_residual,
                 "in_channels": 1,
                 "out_channels": 1,
                 "features": (32, 64, 128, 256)
@@ -267,9 +300,16 @@ def main(args):
 if __name__ == "__main__":
 
     parser = argparse.ArgumentParser(
-        description="Train the ThyroVision baseline U-Net."
+        description="Train ThyroVision segmentation models."
     )
 
+    parser.add_argument(
+        "--model",
+        type=str,
+        default="unet",
+        choices=["unet", "attention_unet", "unet_plus_plus"]
+    )
+    parser.add_argument("--use-residual", action="store_true")
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--image-size", type=int, default=256)

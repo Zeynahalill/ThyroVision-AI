@@ -1,4 +1,4 @@
-
+import argparse
 from pathlib import Path
 
 import matplotlib.pyplot as plt
@@ -6,23 +6,46 @@ import numpy as np
 import torch
 
 from models.baseline.unet import UNet
+from models.advanced.attention_unet import AttentionUNet
+from models.advanced.unet_plus_plus import UNetPlusPlus
 from data_engineering import get_dataloaders
 
 
-RUN_NAME = "baseline_unet_v1"
-
-CHECKPOINT_PATH = (
-    Path("training/checkpoints")
-    / RUN_NAME
-    / "best_model.pth"
-)
-
-OUTPUT_DIR = Path("experiments") / RUN_NAME
-
-NUM_SAMPLES = 6
+DEFAULT_TITLES = {
+    "baseline_unet_v1": "Baseline U-Net",
+    "attention_unet_v1": "Attention U-Net",
+    "unet_plus_plus_v1": "U-Net++",
+    "res_attention_unet_v1": "Residual Attention U-Net",
+}
 
 
-def main():
+def build_model_from_config(model_config):
+    """Reconstruct the saved segmentation architecture from checkpoint config."""
+    cfg = dict(model_config)
+    model_name = cfg.pop("model", "unet")
+
+    if model_name == "unet":
+        cfg.pop("use_residual", None)
+        return UNet(**cfg)
+
+    if model_name == "attention_unet":
+        return AttentionUNet(**cfg)
+
+    if model_name == "unet_plus_plus":
+        return UNetPlusPlus(**cfg)
+
+    raise ValueError(f"Unknown model in checkpoint: {model_name}")
+
+
+def main(args):
+
+    checkpoint_path = (
+        Path("training/checkpoints")
+        / args.run_name
+        / "best_model.pth"
+    )
+    output_dir = Path("experiments") / args.run_name
+    title = args.title or DEFAULT_TITLES.get(args.run_name, args.run_name)
 
     # Select the available computing device
     device = torch.device(
@@ -31,14 +54,14 @@ def main():
 
     # Load the best model checkpoint
     checkpoint = torch.load(
-        CHECKPOINT_PATH,
+        checkpoint_path,
         map_location="cpu",
         weights_only=True
     )
 
     # Reconstruct the original model architecture
-    model = UNet(
-        **checkpoint["model_config"]
+    model = build_model_from_config(
+        checkpoint["model_config"]
     ).to(device)
 
     model.load_state_dict(
@@ -47,15 +70,16 @@ def main():
 
     model.eval()
 
+    print("Run:", args.run_name)
     print("Device:", device)
     print("Best epoch:", checkpoint["epoch"])
-    print("Validation Dice:", checkpoint["dice"])
-    print("Validation IoU:", checkpoint["iou"])
+    print("Validation Dice:", f"{checkpoint['dice']:.4f}")
+    print("Validation IoU:", f"{checkpoint['iou']:.4f}")
 
     # Load the shared validation dataset
     loaders = get_dataloaders(
-        batch_size=8,
-        image_size=256
+        batch_size=max(8, args.num_samples),
+        image_size=args.image_size
     )
 
     batch = next(iter(loaders["val"]))
@@ -73,7 +97,7 @@ def main():
 
     images = images.cpu()
 
-    num_samples = min(NUM_SAMPLES, len(images))
+    num_samples = min(args.num_samples, len(images))
 
     fig, axes = plt.subplots(
         num_samples,
@@ -143,20 +167,20 @@ def main():
             ax.axis("off")
 
     fig.suptitle(
-        "ThyroVision AI | Baseline U-Net Results",
+        f"ThyroVision AI | {title} Results",
         fontsize=18,
         fontweight="bold"
     )
 
     plt.tight_layout(rect=[0, 0, 1, 0.97])
 
-    OUTPUT_DIR.mkdir(
+    output_dir.mkdir(
         parents=True,
         exist_ok=True
     )
 
     output_path = (
-        OUTPUT_DIR / "segmentation_results.png"
+        output_dir / "segmentation_results.png"
     )
 
     plt.savefig(
@@ -171,4 +195,20 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(
+        description="Visualize segmentation predictions from best_model.pth."
+    )
+    parser.add_argument(
+        "--run-name", type=str, default="baseline_unet_v1"
+    )
+    parser.add_argument(
+        "--num-samples", type=int, default=6
+    )
+    parser.add_argument(
+        "--image-size", type=int, default=256
+    )
+    parser.add_argument(
+        "--title", type=str, default=None
+    )
+    args = parser.parse_args()
+    main(args)
