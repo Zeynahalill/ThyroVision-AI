@@ -1,0 +1,285 @@
+
+import argparse
+import csv
+import random
+import time
+from pathlib import Path
+
+import numpy as np
+import torch
+
+from models.baseline.unet import UNet
+from training.losses import BCEDiceLoss
+from training.validation import validate
+from data_engineering import get_dataloaders
+
+
+def set_seed(seed=42):
+    """Set random seeds for reproducibility."""
+
+    random.seed(seed)
+    np.random.seed(seed)
+    torch.manual_seed(seed)
+
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(seed)
+
+
+def train_one_epoch(
+    model,
+    dataloader,
+    criterion,
+    optimizer,
+    scaler,
+    device
+):
+    """Train the model for one complete epoch."""
+
+    model.train()
+
+    total_loss = 0.0
+    total_samples = 0
+
+    for step, batch in enumerate(dataloader, start=1):
+
+        # Move the training batch to the GPU
+        images = batch["image"].to(device)
+        masks = batch["mask"].to(device).float()
+
+        # Clear gradients from the previous iteration
+        optimizer.zero_grad(set_to_none=True)
+
+        # Perform mixed precision forward propagation
+        with torch.autocast(
+            device_type="cuda",
+            dtype=torch.float16
+        ):
+            logits = model(images)
+            loss = criterion(logits, masks)
+
+        # Calculate gradients and update model weights
+        scaler.scale(loss).backward()
+        scaler.step(optimizer)
+        scaler.update()
+
+        batch_size = images.size(0)
+
+        total_loss += loss.item() * batch_size
+        total_samples += batch_size
+
+        # Display training progress
+        if step % 20 == 0 or step == len(dataloader):
+            print(
+                f"  Batch {step}/{len(dataloader)} "
+                f"| Loss: {loss.item():.4f}",
+                flush=True
+            )
+
+    if total_samples == 0:
+        raise ValueError("Training dataset is empty.")
+
+    return total_loss / total_samples
+
+
+def main(args):
+
+    # Initialize random seeds
+    set_seed(42)
+
+    # Require a CUDA-compatible GPU
+    if not torch.cuda.is_available():
+        raise RuntimeError(
+            "CUDA is unavailable. Check the PyTorch installation."
+        )
+
+    device = torch.device("cuda")
+
+    # Display hardware information
+    print("=" * 55)
+    print("ThyroVision AI - Baseline U-Net Training")
+    print("=" * 55)
+    print("GPU:", torch.cuda.get_device_name(0))
+    print("PyTorch:", torch.__version__)
+    print("CUDA:", torch.version.cuda)
+    print("Epochs:", args.epochs)
+    print("Batch size:", args.batch_size)
+    print("Image size:", args.image_size)
+
+    # Load the shared TN3K dataset pipeline
+    loaders = get_dataloaders(
+        batch_size=args.batch_size,
+        image_size=args.image_size
+    )
+
+    train_loader = loaders["train"]
+    val_loader = loaders["val"]
+
+    # Initialize the baseline segmentation model
+    model = UNet(
+        in_channels=1,
+        out_channels=1,
+        features=(32, 64, 128, 256)
+    ).to(device)
+
+    # Initialize the combined segmentation loss
+    criterion = BCEDiceLoss(
+        bce_weight=0.5,
+        dice_weight=0.5
+    )
+
+    # Initialize the optimizer
+    optimizer = torch.optim.AdamW(
+        model.parameters(),
+        lr=args.learning_rate,
+        weight_decay=1e-4
+    )
+
+    # Initialize mixed precision gradient scaling
+    scaler = torch.amp.GradScaler("cuda")
+
+    # Create separate directories for each experiment
+    checkpoint_dir = (
+        Path("training/checkpoints") / args.run_name
+    )
+
+    experiment_dir = (
+        Path("experiments") / args.run_name
+    )
+
+    checkpoint_dir.mkdir(parents=True, exist_ok=True)
+    experiment_dir.mkdir(parents=True, exist_ok=True)
+
+    history_path = experiment_dir / "history.csv"
+
+    best_dice = -1.0
+
+    # Initialize the training history file
+    with open(history_path, "w", newline="") as file:
+        writer = csv.writer(file)
+
+        writer.writerow([
+            "epoch",
+            "train_loss",
+            "val_loss",
+            "dice",
+            "iou",
+            "epoch_seconds"
+        ])
+
+    training_start = time.time()
+
+    # Execute the training loop
+    for epoch in range(1, args.epochs + 1):
+
+        epoch_start = time.time()
+
+        print(f"\nEpoch {epoch}/{args.epochs}")
+        print("-" * 55)
+
+        # Train the model
+        train_loss = train_one_epoch(
+            model,
+            train_loader,
+            criterion,
+            optimizer,
+            scaler,
+            device
+        )
+
+        # Evaluate the model without updating weights
+        metrics = validate(
+            model,
+            val_loader,
+            criterion,
+            device
+        )
+
+        epoch_seconds = time.time() - epoch_start
+
+        # Display epoch results
+        print(f"Train Loss: {train_loss:.4f}")
+        print(f"Validation Loss: {metrics['loss']:.4f}")
+        print(f"Dice Score: {metrics['dice']:.4f}")
+        print(f"IoU Score: {metrics['iou']:.4f}")
+        print(f"Epoch Time: {epoch_seconds:.2f}s")
+
+        # Save training history
+        with open(history_path, "a", newline="") as file:
+            writer = csv.writer(file)
+
+            writer.writerow([
+                epoch,
+                train_loss,
+                metrics["loss"],
+                metrics["dice"],
+                metrics["iou"],
+                epoch_seconds
+            ])
+
+        # Prepare the model checkpoint
+        checkpoint = {
+            "epoch": epoch,
+            "model_state_dict": model.state_dict(),
+            "optimizer_state_dict": optimizer.state_dict(),
+            "scaler_state_dict": scaler.state_dict(),
+            "dice": metrics["dice"],
+            "iou": metrics["iou"],
+            "train_loss": train_loss,
+            "val_loss": metrics["loss"],
+            "model_config": {
+                "in_channels": 1,
+                "out_channels": 1,
+                "features": (32, 64, 128, 256)
+            },
+            "training_config": vars(args)
+        }
+
+        # Save the latest checkpoint
+        torch.save(
+            checkpoint,
+            checkpoint_dir / "last_model.pth"
+        )
+
+        # Save the best model based on validation Dice
+        if metrics["dice"] > best_dice:
+
+            best_dice = metrics["dice"]
+
+            torch.save(
+                checkpoint,
+                checkpoint_dir / "best_model.pth"
+            )
+
+            print("Best model saved.")
+
+    total_time = (time.time() - training_start) / 60
+
+    # Display the final training summary
+    print("\n" + "=" * 55)
+    print("Training completed successfully.")
+    print(f"Best Dice Score: {best_dice:.4f}")
+    print(f"Total Training Time: {total_time:.2f} minutes")
+    print(f"Checkpoints: {checkpoint_dir}")
+    print(f"Training History: {history_path}")
+    print("=" * 55)
+
+
+if __name__ == "__main__":
+
+    parser = argparse.ArgumentParser(
+        description="Train the ThyroVision baseline U-Net."
+    )
+
+    parser.add_argument("--epochs", type=int, default=50)
+    parser.add_argument("--batch-size", type=int, default=8)
+    parser.add_argument("--image-size", type=int, default=256)
+    parser.add_argument(
+        "--learning-rate", type=float, default=1e-4
+    )
+    parser.add_argument(
+        "--run-name", type=str, default="baseline_unet"
+    )
+
+    args = parser.parse_args()
+
+    main(args)
