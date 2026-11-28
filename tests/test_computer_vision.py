@@ -219,3 +219,124 @@ def test_segmenter_returns_mask_at_original_size(dummy_yolo, tmp_path):
     assert prob.shape == mask.shape == (123, 211)
     assert 0.0 <= prob.min() and prob.max() <= 1.0
     assert set(np.unique(mask)) <= {0, 1}
+
+
+# ---------- calibration ----------
+
+from types import SimpleNamespace  # noqa: E402
+
+from computer_vision.calibration import PixelSpacing  # noqa: E402
+from computer_vision.measurement import compare_masks, measure_mask  # noqa: E402
+
+
+def test_pixel_spacing_defaults_to_square_pixels():
+    s = PixelSpacing(0.1)
+    assert (s.x_mm, s.y_mm) == (0.1, 0.1) and s.isotropic
+    with pytest.raises(ValueError):
+        PixelSpacing(0)
+
+
+def test_spacing_from_two_ruler_points():
+    s = PixelSpacing.from_known_length((10, 10), (10, 110), length_mm=10.0)  # 100 px = 1 cm
+    assert s.x_mm == pytest.approx(0.1)
+    with pytest.raises(ValueError):
+        PixelSpacing.from_known_length((5, 5), (5, 5), 10.0)
+
+
+def test_spacing_from_dicom_ultrasound_region_in_cm():
+    region = SimpleNamespace(PhysicalUnitsXDirection=3, PhysicalUnitsYDirection=3,
+                             PhysicalDeltaX=0.008, PhysicalDeltaY=0.009)
+    s = PixelSpacing.from_dicom_dataset(SimpleNamespace(SequenceOfUltrasoundRegions=[region]))
+    assert (s.x_mm, s.y_mm) == (pytest.approx(0.08), pytest.approx(0.09))
+
+
+def test_spacing_from_dicom_pixel_spacing_is_row_then_column():
+    s = PixelSpacing.from_dicom_dataset(SimpleNamespace(PixelSpacing=[0.2, 0.1]))
+    assert (s.x_mm, s.y_mm) == (0.1, 0.2)
+    with pytest.raises(ValueError):
+        PixelSpacing.from_dicom_dataset(SimpleNamespace())
+
+
+# ---------- measurement ----------
+
+def rect_mask(x, y, w, h, shape=(200, 300)) -> np.ndarray:
+    m = np.zeros(shape, np.uint8)
+    cv2.rectangle(m, (x, y), (x + w - 1, y + h - 1), 1, -1)
+    return m
+
+
+def test_rectangle_measured_in_pixels():
+    (n,) = measure_mask(rect_mask(20, 30, 60, 40))
+    assert n.unit == "px" and n.id == 1
+    assert (n.area, n.width, n.height) == (2400, 60, 40)
+    assert (n.long_axis, n.short_axis) == pytest.approx((60, 40))
+    assert abs(n.angle_deg) < 1
+    assert n.aspect_ratio == pytest.approx(40 / 60) and not n.taller_than_wide
+    assert n.solidity == pytest.approx(1.0, abs=0.01)
+    assert n.centroid == pytest.approx((49.5, 49.5))
+
+
+def test_measurements_in_mm_with_square_and_non_square_pixels():
+    m = rect_mask(20, 30, 60, 40)
+    (a,) = measure_mask(m, PixelSpacing(0.1))
+    assert a.unit == "mm" and (a.width, a.height, a.area) == pytest.approx((6.0, 4.0, 24.0))
+    (b,) = measure_mask(m, PixelSpacing(0.1, 0.2))
+    assert (b.width, b.height, b.area) == pytest.approx((6.0, 8.0, 48.0))
+    assert b.taller_than_wide  # 8 mm deep vs 6 mm wide
+
+
+def test_circle_shape_features():
+    m = np.zeros((200, 200), np.uint8)
+    cv2.circle(m, (100, 100), 40, 1, -1)
+    (n,) = measure_mask(m)
+    assert n.equivalent_diameter == pytest.approx(81, rel=0.02)
+    assert n.long_axis == pytest.approx(n.short_axis, rel=0.05)
+    assert n.circularity > 0.97 and n.solidity > 0.97
+
+
+def test_tilted_ellipse_long_axis_and_angle():
+    m = np.zeros((300, 300), np.uint8)
+    cv2.ellipse(m, (150, 150), (80, 25), 45, 0, 360, 1, -1)
+    (n,) = measure_mask(m)
+    assert n.long_axis == pytest.approx(161, rel=0.03)
+    assert n.short_axis == pytest.approx(51, rel=0.08)
+    assert abs(abs(n.angle_deg) - 45) < 3
+
+
+def test_lobulated_shape_has_lower_solidity_and_circularity():
+    m = np.zeros((200, 200), np.uint8)
+    for cx in (60, 100, 140):  # three overlapping lobes
+        cv2.circle(m, (cx, 100), 28, 1, -1)
+    (n,) = measure_mask(m)
+    assert n.solidity < 0.95 and n.circularity < 0.8
+
+
+def test_compare_identical_masks_has_zero_error():
+    m = two_nodule_mask()
+    res = compare_masks(m, m)
+    assert res["missed"] == res["extra"] == 0 and len(res["matches"]) == 2
+    for match in res["matches"]:
+        assert match["iou"] == pytest.approx(1.0)
+        assert all(abs(e) < 1e-9 for e in match["rel_error"].values())
+
+
+def test_compare_reports_oversegmentation_missed_and_extra():
+    ref = two_nodule_mask()
+    pred = rect_mask(15, 25, 70, 70)  # bigger than ref nodule 1 (60x60), misses nodule 2
+    cv2.rectangle(pred, (250, 160), (279, 189), 1, -1)  # false positive
+    res = compare_masks(pred, ref)
+    assert res["missed"] == 1 and res["extra"] == 1
+    (match,) = res["matches"]
+    assert match["ref_id"] == 1
+    assert match["rel_error"]["width"] == pytest.approx(70 / 60 - 1)
+    assert match["rel_error"]["area"] == pytest.approx(4900 / 3600 - 1)
+
+
+def test_shape_ratios_are_not_clipped_on_convex_masks():
+    # regression: mixing filled-pixel area with the centre-line hull pushed solidity
+    # above 1, so every real mask read exactly 1.0
+    m = np.zeros((200, 200), np.uint8)
+    cv2.ellipse(m, (100, 100), (60, 35), 20, 0, 360, 1, -1)
+    (n,) = measure_mask(m)
+    assert 0.97 < n.solidity < 1.0
+    assert n.circularity == pytest.approx(0.904, abs=0.03)  # true value for a 60x35 ellipse
