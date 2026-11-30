@@ -19,15 +19,19 @@ import type { PredictionResponse } from '../services/api'
 function ImagingPage({
   result,
   onResult,
+  selectedModel,
+  onModelChange,
 }: {
   result: PredictionResponse | null
   onResult: (result: PredictionResponse | null) => void
+  selectedModel: string
+  onModelChange: (model: string) => void
 }) {
   const [selectedFile, setSelectedFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
 
   const [viewMode, setViewMode] = useState<ViewMode>('fusion')
-  const [selectedModel, setSelectedModel] = useState('unet-v1')
+
 
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
@@ -62,7 +66,7 @@ function ImagingPage({
   onResult(null)
 
     try {
-      const data = await predictImage(selectedFile)
+      const data = await predictImage(selectedFile, selectedModel)
    onResult(data)
     } catch (err) {
       setError(
@@ -163,9 +167,9 @@ const metrics: AnalysisMetrics | null = result
           <MetricsPanel metrics={metrics} />
 
           <ModelSelector
-            selectedModel={selectedModel}
-            onModelChange={setSelectedModel}
-          />
+  selectedModel={selectedModel}
+  onModelChange={onModelChange}
+/>
 
           <div className="file-status">
             <span>Selected File</span>

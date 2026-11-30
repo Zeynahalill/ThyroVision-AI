@@ -1,4 +1,3 @@
-
 import os
 from pathlib import Path
 
@@ -7,16 +6,26 @@ from computer_vision.pipeline import Analyzer, decode_image
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
-CHECKPOINT_PATH = Path(
+CHECKPOINTS = {
+    "baseline_unet_v1": (
+        PROJECT_ROOT / "training/checkpoints/baseline_unet_v1/best_model.pth"
+    ),
+    "attention_unet_v1": (
+        PROJECT_ROOT / "training/checkpoints/attention_unet_v1/best_model.pth"
+    ),
+    "res_attention_unet_v1": (
+        PROJECT_ROOT / "training/checkpoints/res_attention_unet_v1/best_model.pth"
+    ),
+    "unet_plus_plus_v1": (
+        PROJECT_ROOT / "training/checkpoints/unet_plus_plus_v1/best_model.pth"
+    ),
+}
+
+# Keep support for a custom Baseline checkpoint path.
+CHECKPOINTS["baseline_unet_v1"] = Path(
     os.getenv(
         "THYROVISION_CHECKPOINT",
-        str(
-            PROJECT_ROOT
-            / "training"
-            / "checkpoints"
-            / "baseline_unet_v1"
-            / "best_model.pth"
-        ),
+        str(CHECKPOINTS["baseline_unet_v1"]),
     )
 )
 
@@ -27,36 +36,43 @@ class ModelUnavailableError(Exception):
 
 class InferenceService:
     def __init__(self):
-        self.analyzer = None
+        # Store one loaded Analyzer for each model.
+        self.analyzers = {}
 
-    @property
-    def is_model_ready(self):
-        return self.analyzer is not None
+    def load_model(self, model_name: str):
+        if model_name not in CHECKPOINTS:
+            raise ValueError(f"Unsupported segmentation model: {model_name}")
 
-    def load_model(self):
-        if not CHECKPOINT_PATH.is_file():
+        checkpoint_path = CHECKPOINTS[model_name]
+
+        if not checkpoint_path.is_file():
             raise ModelUnavailableError(
-                f"Trained model checkpoint not found: {CHECKPOINT_PATH}"
+                f"Checkpoint not found for {model_name}: {checkpoint_path}"
             )
 
         try:
-            self.analyzer = Analyzer.load(
-                segmentation_checkpoint=str(CHECKPOINT_PATH)
+            analyzer = Analyzer.load(
+                segmentation_checkpoint=str(checkpoint_path)
             )
+            self.analyzers[model_name] = analyzer
+
         except Exception as exc:
             raise ModelUnavailableError(
-                f"Could not load the trained model: {exc}"
+                f"Could not load {model_name}: {exc}"
             ) from exc
 
-    def analyze_image(self, image_bytes: bytes):
+    def analyze_image(self, image_bytes: bytes, model_name: str):
         if not image_bytes:
             raise ValueError("Image is empty.")
 
-        if self.analyzer is None:
-            self.load_model()
+        if model_name not in CHECKPOINTS:
+            raise ValueError(f"Unsupported segmentation model: {model_name}")
+
+        if model_name not in self.analyzers:
+            self.load_model(model_name)
 
         image = decode_image(image_bytes)
-        return self.analyzer.analyze(image)
+        return self.analyzers[model_name].analyze(image)
 
 
 inference_service = InferenceService()
