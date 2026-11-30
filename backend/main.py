@@ -1,19 +1,38 @@
 
 from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+
 from backend.routes.predict import router as predict_router
+
 app = FastAPI(
     title="ThyroVision AI API",
     description="Backend API for thyroid ultrasound analysis",
     version="1.0.0"
 )
 
+# Allow the React frontend to communicate with the backend
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173",
+        "http://127.0.0.1:5173",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 app.include_router(predict_router)
+
+
 @app.get("/")
 def root():
     return {
         "status": "running",
         "message": "ThyroVision AI API is working"
     }
+
+
 @app.get("/health")
 def health_check():
     return {
