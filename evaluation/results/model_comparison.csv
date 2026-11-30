@@ -1,0 +1,5 @@
+﻿model,dice,iou,parameters,inference_time_ms,fps
+Baseline U-Net,0.817312,0.728594,7762465,117.22,8.53
+Attention U-Net,0.80669,0.716068,7850713,125.64,7.96
+Residual Attention U-Net,0.807916,0.715984,8201849,163.78,6.11
+U-Net++,0.823616,0.731499,9159105,406.27,2.46
