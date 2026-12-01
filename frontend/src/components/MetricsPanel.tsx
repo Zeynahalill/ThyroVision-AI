@@ -15,28 +15,24 @@ function MetricsPanel({ metrics }: MetricsPanelProps) {
 
       <div className="metric-item">
         <span>Mask Area</span>
-        <strong>
-          {metrics?.mask_area ?? '—'}
-        </strong>
+        <strong>{metrics?.mask_area ?? '—'}</strong>
       </div>
 
       <div className="metric-item">
         <span>Diameter</span>
-        <strong>
-          {metrics?.diameter ?? '—'}
-        </strong>
+        <strong>{metrics?.diameter ?? '—'}</strong>
       </div>
 
       <div className="metric-item">
         <span>Resolution</span>
-        <strong>
-          {metrics?.resolution ?? '—'}
-        </strong>
+        <strong>{metrics?.resolution ?? '—'}</strong>
       </div>
 
-      <p className="metrics-note">
-        Measurements will appear after successful model inference.
-      </p>
+      {!metrics && (
+        <p className="metrics-note">
+          Measurements will appear after successful model inference.
+        </p>
+      )}
     </section>
   )
 }

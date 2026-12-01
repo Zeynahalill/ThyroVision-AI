@@ -1,4 +1,5 @@
 
+
 interface ModelSelectorProps {
   selectedModel: string
   onModelChange: (model: string) => void
@@ -15,73 +16,27 @@ function ModelSelector({
   selectedModel,
   onModelChange,
 }: ModelSelectorProps) {
-  const activeModel = models.find(
-    (model) => model.id === selectedModel
-  )
-
   return (
-    <section className="model-selector">
-      <div className="panel-heading">
-        <span className="panel-indicator"></span>
-        <h3>Neural Engine</h3>
+    <div className="model-selector">
+      <div className="model-selector-title">
+        <span className="model-selector-icon">▱</span>
+        <h3>Select AI Model</h3>
       </div>
 
-      <label htmlFor="model-select">
-        Active segmentation model
-      </label>
-
-      <select
-        id="model-select"
-        value={selectedModel}
-        onChange={(event) => onModelChange(event.target.value)}
-      >
-        {models.map((model) => (
-          <option key={model.id} value={model.id}>
-            {model.label}
-          </option>
-        ))}
-      </select>
-
-      <p className="model-status">
-        {activeModel
-          ? `${activeModel.label} selected for inference.`
-          : 'Select a segmentation model.'}
-      </p>
-
-      <div className="model-benchmark">
-        <div className="panel-heading">
-          <span className="panel-indicator"></span>
-          <h3>Model Evaluation</h3>
-        </div>
-
-        <p className="benchmark-description">
-          Benchmark results on TN3K test set (614 images)
-        </p>
-
-        <div className="benchmark-item">
-          <strong>Best Segmentation Quality</strong>
-          <span className="benchmark-model">U-Net++</span>
-          <div className="benchmark-metrics">
-            <span>Dice: 0.823616</span>
-            <span>IoU: 0.731499</span>
-          </div>
-        </div>
-
-        <div className="benchmark-item">
-          <strong>Best Efficiency</strong>
-          <span className="benchmark-model">Baseline U-Net</span>
-          <div className="benchmark-metrics">
-            <span>8.53 FPS</span>
-            <span>117.22 ms</span>
-          </div>
-        </div>
-
-        <p className="benchmark-note">
-          CPU architecture-level benchmark. Results are for
-          research comparison, not production speed guarantees.
-        </p>
+      <div className="model-selector-control">
+        <select
+          id="model-select"
+          value={selectedModel}
+          onChange={(event) => onModelChange(event.target.value)}
+        >
+          {models.map((model) => (
+            <option key={model.id} value={model.id}>
+              {model.label}
+            </option>
+          ))}
+        </select>
       </div>
-    </section>
+    </div>
   )
 }
 
