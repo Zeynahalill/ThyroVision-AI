@@ -70,12 +70,12 @@ Raw files: `experiments/v2_evaluation/`.
 Latency: batch size 1, mean of 100 runs after 20 warm-up runs.
 
 * The four models are within 0.009 Dice of each other. Attention U-Net is the most accurate,
-  U-Net is the fastest; U-Net++ is 2-3x slower than the others because of its nested skip
+  U-Net is the fastest; U-Net++ is 2.0-2.7x slower in FP32 because of its nested skip
   connections at full resolution.
 * **FP16** is 1.36-1.66x faster and uses about 30 % less GPU memory (e.g. U-Net++ 192 → 138 MB).
-  Dice changed by at most 0.0001 and 99.99 % of mask pixels are identical to FP32, so FP16 can be
-  used for deployment without accuracy loss.
-* On the development laptop CPU (Intel 8th gen, no native BF16) the same option runs as BF16:
+  Dice changed by at most 0.0001 and 99.99 % of mask pixels are identical to FP32, so FP16
+  caused no measurable accuracy loss on this validation set.
+* On the development laptop CPU (Intel, no native BF16) the same option runs as BF16:
   accuracy is unchanged (Dice change ≤ 0.0004 on 100 images, mask agreement > 99.8 %) but it is
   much slower than FP32, so BF16 speed was not measured there (`experiments/v2_evaluation/cpu/`).
 
@@ -93,16 +93,20 @@ Error types are counted for images with Dice < 0.7.
 * Median Dice is about 0.85 for every model; the mean is pulled down by a small group of failures.
 * Over-segmentation is the most common error: the predicted nodule is larger than the annotation.
 * Six images are missed completely (Dice < 0.1) by all four models (`trainval/0207`, `0260`,
-  `0315`, `0354`, `0703`, `0822`). In these cases the nodule has almost the same echogenicity as
-  the surrounding tissue, so they are hard cases for the data rather than for one architecture.
+  `0315`, `0354`, `0703`, `0822`). By visual inspection, `0260` and `0354` show low contrast with
+  the surrounding tissue, while the annotated region in the other four is small or thin. In `0703`
+  the caliper marks are away from the annotated region, so that label is worth re-checking.
 
 ### Seg-Grad-CAM
 
-* For well-segmented images the last decoder layer puts 99-100 % of its heatmap inside the
-  annotated nodule, and the bottleneck 34-98 %: the models look at the nodule itself, not at
-  image borders or text.
-* For the failed images the share inside the nodule is 0-16 % in every layer: the model did not
-  detect the nodule at all, which matches the `missed` cases above.
+Based on the 4 best and 4 worst validation images of each model.
+
+* Best images: the last decoder layer has 99-100 % of its heatmap inside the annotated nodule. This
+  is partly expected, because the explained score is the sum of logits inside the predicted mask.
+* The bottleneck is more informative and varies more (34-98 % inside the nodule). In some images,
+  e.g. `trainval/2477`, part of its response is on the image border.
+* Worst images: 0-16 % of the heatmap is inside the nodule. When the predicted mask is empty the
+  score falls back to the whole output, so these maps are not directly comparable with the best cases.
 * Early encoder layers (e.g. `encoder.3`, `conv3_0`) respond to edges and texture over the whole
   image, as expected.
 
