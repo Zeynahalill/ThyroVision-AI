@@ -56,7 +56,7 @@ class SegGradCAM:
             logits = self.model(image)
             if region is None:
                 region = binarize(logits).detach()
-            if region.sum() == 0: 
+            if region.sum() == 0:
                 region = torch.ones_like(region)
             score = (logits * region).sum()
             score.backward()

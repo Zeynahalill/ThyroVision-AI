@@ -22,7 +22,7 @@ from evaluation.metrics import binarize, segmentation_metrics
 from evaluation.model_loader import display_name, load_model
 
 TILE = 256
-COLORS = {"tp": (0, 200, 0), "fp": (40, 40, 230), "fn": (230, 120, 0)}  
+COLORS = {"tp": (0, 200, 0), "fp": (40, 40, 230), "fn": (230, 120, 0)}
 
 
 def error_type(m: dict) -> str:

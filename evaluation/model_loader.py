@@ -38,6 +38,18 @@ def register_model(name: str, builder: Callable[[dict], nn.Module], xai_layers: 
         XAI_LAYERS[name] = xai_layers
 
 
+def infer_model_name(state: dict) -> str | None:
+    """Guess the architecture from weight names (older checkpoints have no model name)."""
+    keys = " ".join(state)
+    if "attention_gates." in keys:
+        return "attention_unet"
+    if "conv0_4." in keys:
+        return "unet_plus_plus"
+    if "decoder." in keys and "bottleneck." in keys:
+        return "unet"
+    return None
+
+
 def load_model(
     checkpoint: str | Path,
     device: torch.device | str = "cpu",
@@ -49,7 +61,7 @@ def load_model(
     if isinstance(ckpt, dict) and "model_state_dict" in ckpt:
         state = ckpt["model_state_dict"]
         config = {**DEFAULT_CONFIG, **ckpt.get("model_config", {})}
-    else:  
+    else:
         state, config = ckpt, dict(DEFAULT_CONFIG)
         ckpt = {}
 
@@ -57,7 +69,10 @@ def load_model(
         config["model"] = model_name
     if use_residual is not None:
         config["use_residual"] = use_residual
-    name = config.get("model")
+    elif "use_residual" not in ckpt.get("model_config", {}):
+        config["use_residual"] = any(".shortcut" in k for k in state)
+    name = config.get("model") or infer_model_name(state)
+    config["model"] = name
     if name not in MODEL_REGISTRY:
         raise ValueError(f"Unknown model {name!r}. Pass model_name, one of {sorted(MODEL_REGISTRY)}")
 

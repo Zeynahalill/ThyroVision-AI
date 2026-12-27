@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 import torch
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Subset
 
 from data_engineering import get_datasets
 from evaluation.metrics import binarize, segmentation_metrics
@@ -25,8 +25,11 @@ from optimization.fp16 import InferenceRunner
 
 try:
     import psutil
-except ImportError:  
+except ImportError:
     psutil = None
+
+
+SPEED_KEYS = ("latency_ms", "latency_p50_ms", "latency_p95_ms", "fps", "gpu_peak_mb", "cpu_percent", "ram_mb")
 
 
 def pick_device(name: str = "auto") -> torch.device:
@@ -40,10 +43,11 @@ def _sync(device: torch.device) -> None:
         torch.cuda.synchronize(device)
 
 
-def evaluate_accuracy(runner: InferenceRunner, loader: DataLoader, threshold: float = 0.5):
+def evaluate_accuracy(runner: InferenceRunner, loader: DataLoader, threshold: float = 0.5, log=None):
     """Mean metrics over the loader plus the stacked binary predictions."""
     sums: dict[str, float] = {}
     preds, n = [], 0
+    total = len(loader.dataset)
     for batch in loader:
         pred = binarize(runner(batch["image"]), threshold).cpu()
         metrics = segmentation_metrics(pred, batch["mask"])
@@ -51,6 +55,10 @@ def evaluate_accuracy(runner: InferenceRunner, loader: DataLoader, threshold: fl
             sums[k] = sums.get(k, 0.0) + metrics[k].sum().item()
         preds.append(pred.to(torch.uint8))
         n += pred.shape[0]
+        if log:
+            log(f"\r    accuracy {n}/{total}", end="")
+    if log:
+        log("")
     return {k: v / n for k, v in sums.items()}, torch.cat(preds)
 
 
@@ -128,10 +136,15 @@ def run_benchmark(
     image_size: int = 256,
     root: str = "data/raw/tn3k",
     split_file: str = "data/splits/tn3k_split.json",
+    max_images: int | None = None,
+    bf16_speed: bool = False,
+    out_dir: str | Path | None = None,
     log=print,
 ) -> tuple[list[dict], dict]:
     dev = pick_device(device)
     dataset = get_datasets(root, split_file, image_size=image_size, augment=False)[subset]
+    if max_images:
+        dataset = Subset(dataset, range(min(max_images, len(dataset))))
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False, num_workers=0)
     env = environment(dev)
     log(f"Device: {env.get('gpu', env['cpu'])} | subset: {subset} ({len(dataset)} images)")
@@ -145,9 +158,14 @@ def run_benchmark(
         for precision in precisions:
             runner = InferenceRunner(model, dev, precision)
             log(f"  {name} [{runner.precision}] ...")
-            acc, preds = evaluate_accuracy(runner, loader)
-            speed = measure_speed(runner, image_size, 1, 1, warmup, runs)
-            batch_speed = measure_speed(runner, image_size, 1, batch_size, warmup // 2 or 1, max(runs // 5, 5))
+            acc, preds = evaluate_accuracy(runner, loader, log=log if log is print else None)
+            if runner.precision == "bf16" and not bf16_speed:
+                # CPUs without native BF16 are extremely slow at batch 1, so only accuracy is measured
+                speed = dict.fromkeys(SPEED_KEYS)
+                batch_speed = {"fps": None}
+            else:
+                speed = measure_speed(runner, image_size, 1, 1, warmup, runs)
+                batch_speed = measure_speed(runner, image_size, 1, batch_size, warmup // 2 or 1, max(runs // 5, 5))
             row = {
                 "model": name,
                 "dtype": runner.precision,
@@ -161,11 +179,15 @@ def run_benchmark(
             }
             if reference is None:
                 reference = (acc, preds, speed["latency_ms"])
-            else:  
+            else:
                 row["dice_change"] = acc["dice"] - reference[0]["dice"]
                 row["mask_agreement"] = (preds == reference[1]).float().mean().item()
-                row["speedup"] = reference[2] / speed["latency_ms"]
+                row["speedup"] = reference[2] / speed["latency_ms"] if speed["latency_ms"] else None
             rows.append(row)
+            if out_dir:
+                save_results(rows, env, out_dir)
+            timing = f"{speed['latency_ms']:.1f} ms | {speed['fps']:.1f} FPS" if speed["latency_ms"] else "speed not measured"
+            log(f"    Dice {acc['dice']:.4f} | {timing}")
         del model
         if dev.type == "cuda":
             torch.cuda.empty_cache()
@@ -218,6 +240,8 @@ def main() -> None:
     p.add_argument("--batch-size", type=int, default=8)
     p.add_argument("--runs", type=int, default=50)
     p.add_argument("--warmup", type=int, default=10)
+    p.add_argument("--max-images", type=int, help="evaluate only the first N images (quick runs)")
+    p.add_argument("--bf16-speed", action="store_true", help="also time BF16 on CPU (very slow without native support)")
     p.add_argument("--root", default="data/raw/tn3k")
     p.add_argument("--split-file", default="data/splits/tn3k_split.json")
     p.add_argument("--out", default="experiments/v2_evaluation")
@@ -225,7 +249,8 @@ def main() -> None:
 
     rows, env = run_benchmark(
         expand(args.checkpoints), args.precision, args.subset, args.device, args.batch_size, args.runs, args.warmup,
-        root=args.root, split_file=args.split_file,
+        root=args.root, split_file=args.split_file, max_images=args.max_images,
+        bf16_speed=args.bf16_speed, out_dir=args.out,
     )
     out = save_results(rows, env, args.out)
     print("\n" + to_markdown(rows))
