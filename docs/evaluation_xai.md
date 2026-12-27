@@ -10,6 +10,7 @@ Branch: `feature/v2-evaluation-xai`
 | `optimization/fp16.py` | FP16 inference on CUDA (BF16 on CPU) |
 | `evaluation/xai.py` | Seg-Grad-CAM heatmaps for encoder, bottleneck and decoder layers |
 | `evaluation/error_analysis.py` | Per-image results, automatic worst-case selection, error maps |
+| `evaluation/plot_results.py` | Summary figure from the benchmark and per-image CSVs |
 | `tests/test_evaluation.py` | 10 tests |
 
 ## Commands
@@ -20,6 +21,7 @@ Checkpoints go in `training/checkpoints/<run_name>/best_model.pth` (not in git).
 python -m evaluation.benchmark --checkpoints training/checkpoints/*/best_model.pth --precision fp32 fp16
 python -m evaluation.error_analysis --checkpoint training/checkpoints/baseline_unet_v1/best_model.pth
 python -m evaluation.xai --checkpoint training/checkpoints/baseline_unet_v1/best_model.pth
+python -m evaluation.plot_results
 pytest -q tests/test_evaluation.py
 ```
 
@@ -48,5 +50,60 @@ The checkpoint's `model_config["model"]` must match the registered name.
 * **Error types** (for images with low Dice): `missed` (no prediction or recall < 0.3),
   `over_segmentation` (FP > 2×FN), `under_segmentation` (FN > 2×FP), otherwise `boundary`.
 * Error maps: green = correct, red = extra (FP), blue = missed (FN).
+
+## Results (V1 models, validation set, 440 images)
+
+Run on Colab (Tesla T4, CUDA 13.0) with `notebooks/v2_evaluation_colab.ipynb`.
+Raw files: `experiments/v2_evaluation/`.
+
+![Model comparison](../experiments/v2_evaluation/model_comparison.png)
+
+### Accuracy and speed
+
+| Model | Params (M) | Dice | IoU | Precision | Recall | FP32 ms | FP16 ms | Speedup | FP16 FPS |
+|---|---|---|---|---|---|---|---|---|---|
+| Attention U-Net | 7.85 | **0.7811** | **0.6769** | 0.810 | 0.830 | 7.15 | 5.16 | 1.38x | 193.7 |
+| U-Net++ | 9.16 | 0.7781 | 0.6737 | 0.820 | 0.822 | 17.36 | 10.90 | 1.59x | 91.7 |
+| Residual Attention U-Net | 8.20 | 0.7760 | 0.6718 | 0.827 | 0.802 | 8.74 | 6.44 | 1.36x | 155.3 |
+| U-Net | 7.76 | 0.7729 | 0.6701 | 0.810 | 0.830 | 6.54 | **3.94** | **1.66x** | **254.0** |
+
+Latency: batch size 1, mean of 100 runs after 20 warm-up runs.
+
+* The four models are within 0.009 Dice of each other. Attention U-Net is the most accurate,
+  U-Net is the fastest; U-Net++ is 2-3x slower than the others because of its nested skip
+  connections at full resolution.
+* **FP16** is 1.36-1.66x faster and uses about 30 % less GPU memory (e.g. U-Net++ 192 → 138 MB).
+  Dice changed by at most 0.0001 and 99.99 % of mask pixels are identical to FP32, so FP16 can be
+  used for deployment without accuracy loss.
+* On the development laptop CPU (Intel 8th gen, no native BF16) the same option runs as BF16:
+  accuracy is unchanged (Dice change ≤ 0.0004 on 100 images, mask agreement > 99.8 %) but it is
+  much slower than FP32, so BF16 speed was not measured there (`experiments/v2_evaluation/cpu/`).
+
+### Error analysis
+
+| Model | Dice < 0.5 | Dice < 0.7 | Over-seg. | Under-seg. | Missed | Boundary |
+|---|---|---|---|---|---|---|
+| Attention U-Net | 38 | 102 | 53 | 27 | 15 | 7 |
+| U-Net++ | 41 | 97 | 43 | 32 | 21 | 1 |
+| Residual Attention U-Net | 41 | 94 | 39 | 26 | 24 | 5 |
+| U-Net | 55 | 103 | 56 | 23 | 18 | 6 |
+
+Error types are counted for images with Dice < 0.7.
+
+* Median Dice is about 0.85 for every model; the mean is pulled down by a small group of failures.
+* Over-segmentation is the most common error: the predicted nodule is larger than the annotation.
+* Six images are missed completely (Dice < 0.1) by all four models (`trainval/0207`, `0260`,
+  `0315`, `0354`, `0703`, `0822`). In these cases the nodule has almost the same echogenicity as
+  the surrounding tissue, so they are hard cases for the data rather than for one architecture.
+
+### Seg-Grad-CAM
+
+* For well-segmented images the last decoder layer puts 99-100 % of its heatmap inside the
+  annotated nodule, and the bottleneck 34-98 %: the models look at the nodule itself, not at
+  image borders or text.
+* For the failed images the share inside the nodule is 0-16 % in every layer: the model did not
+  detect the nodule at all, which matches the `missed` cases above.
+* Early encoder layers (e.g. `encoder.3`, `conv3_0`) respond to edges and texture over the whole
+  image, as expected.
 
 Segmentation output alone is not a cancer diagnosis.
