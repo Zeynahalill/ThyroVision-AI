@@ -1,0 +1,106 @@
+"""Build any ThyroVision segmentation model from a checkpoint file."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+import torch
+import torch.nn as nn
+
+from models.advanced.attention_unet import AttentionUNet
+from models.advanced.unet_plus_plus import UNetPlusPlus
+from models.baseline.unet import UNet
+
+MODEL_REGISTRY: dict[str, Callable[[dict], nn.Module]] = {
+    "unet": lambda c: UNet(c["in_channels"], c["out_channels"], tuple(c["features"])),
+    "attention_unet": lambda c: AttentionUNet(
+        c["in_channels"], c["out_channels"], tuple(c["features"]), c.get("use_residual", False)
+    ),
+    "unet_plus_plus": lambda c: UNetPlusPlus(
+        c["in_channels"], c["out_channels"], tuple(c["features"]), c.get("use_residual", False)
+    ),
+}
+
+XAI_LAYERS: dict[str, list[str]] = {
+    "unet": ["encoder.3", "bottleneck", "decoder.7"],
+    "attention_unet": ["encoder.3", "bottleneck", "decoder_convs.3"],
+    "unet_plus_plus": ["conv3_0", "conv4_0", "conv0_4"],
+}
+
+DEFAULT_CONFIG = {"in_channels": 1, "out_channels": 1, "features": (32, 64, 128, 256), "use_residual": False}
+
+
+def register_model(name: str, builder: Callable[[dict], nn.Module], xai_layers: list[str] | None = None) -> None:
+    """Add a new architecture so benchmark/XAI can load its checkpoints."""
+    MODEL_REGISTRY[name] = builder
+    if xai_layers:
+        XAI_LAYERS[name] = xai_layers
+
+
+def infer_model_name(state: dict) -> str | None:
+    """Guess the architecture from weight names (older checkpoints have no model name)."""
+    keys = " ".join(state)
+    if "attention_gates." in keys:
+        return "attention_unet"
+    if "conv0_4." in keys:
+        return "unet_plus_plus"
+    if "decoder." in keys and "bottleneck." in keys:
+        return "unet"
+    return None
+
+
+def load_model(
+    checkpoint: str | Path,
+    device: torch.device | str = "cpu",
+    model_name: str | None = None,
+    use_residual: bool | None = None,
+) -> tuple[nn.Module, dict]:
+    """Return (model in eval mode, info). Reads model_config saved by training/train.py."""
+    ckpt = torch.load(checkpoint, map_location="cpu", weights_only=False)
+    if isinstance(ckpt, dict) and "model_state_dict" in ckpt:
+        state = ckpt["model_state_dict"]
+        config = {**DEFAULT_CONFIG, **ckpt.get("model_config", {})}
+    else:
+        state, config = ckpt, dict(DEFAULT_CONFIG)
+        ckpt = {}
+
+    if model_name:
+        config["model"] = model_name
+    if use_residual is not None:
+        config["use_residual"] = use_residual
+    elif "use_residual" not in ckpt.get("model_config", {}):
+        config["use_residual"] = any(".shortcut" in k for k in state)
+    name = config.get("model") or infer_model_name(state)
+    config["model"] = name
+    if name not in MODEL_REGISTRY:
+        raise ValueError(f"Unknown model {name!r}. Pass model_name, one of {sorted(MODEL_REGISTRY)}")
+
+    model = MODEL_REGISTRY[name](config)
+    model.load_state_dict(state)
+    model.to(device).eval()
+
+    info = {
+        "model": name,
+        "use_residual": bool(config.get("use_residual", False)),
+        "checkpoint": str(checkpoint),
+        "epoch": ckpt.get("epoch"),
+        "val_dice": ckpt.get("dice"),
+        "xai_layers": XAI_LAYERS.get(name, []),
+    }
+    return model, info
+
+
+def display_name(info: dict) -> str:
+    names = {"unet": "U-Net", "attention_unet": "Attention U-Net", "unet_plus_plus": "U-Net++"}
+    base = names.get(info["model"], info["model"])
+    return f"Residual {base}" if info.get("use_residual") else base
+
+
+def count_parameters(model: nn.Module) -> int:
+    return sum(p.numel() for p in model.parameters())
+
+
+def model_size_mb(model: nn.Module) -> float:
+    total = sum(t.numel() * t.element_size() for t in list(model.parameters()) + list(model.buffers()))
+    return total / 1024**2
