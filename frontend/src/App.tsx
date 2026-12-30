@@ -1,8 +1,8 @@
 
 
 
-import { useState } from 'react'
-
+import { useEffect, useState } from 'react'
+import ResearchPage from './pages/ResearchPage'
 import ImagingPage from './pages/ImagingPage'
 import ModelsPage from './pages/ModelsPage'
 import ResultsPage from './pages/ResultsPage'
@@ -12,7 +12,7 @@ import type { PredictionResponse } from './services/api'
 
 import './App.css'
 
-type Page = 'Imaging' | 'Models' | 'Results' | 'System'
+type Page = 'Imaging' | 'Models' | 'Results' | 'System' | 'Research'
 
 const models = [
   { id: 'baseline_unet_v1', label: 'Baseline U-Net V1' },
@@ -26,14 +26,57 @@ const navigation = [
   { page: 'Results' as Page, icon: '▥', label: 'Results' },
   { page: 'Models' as Page, icon: '▱', label: 'Models' },
   { page: 'System' as Page, icon: '⌘', label: 'System Overview' },
+  { page: 'Research' as Page, icon: '⌁', label: 'Research Dashboard' },
 ]
 
 function App() {
   const [activePage, setActivePage] = useState<Page>('Imaging')
+  const [voiceTab, setVoiceTab] = useState<
+  'layers' | 'training' | 'comparison' | 'xai' | 'tensorboard' | null
+>(null)
   const [result, setResult] = useState<PredictionResponse | null>(null)
   const [originalImageUrl, setOriginalImageUrl] = useState<string | null>(null)
   const [selectedModel, setSelectedModel] = useState('baseline_unet_v1')
+useEffect(() => {
+  const checkVoiceCommands = async () => {
+    try {
+      const response = await fetch(
+        'http://127.0.0.1:8000/voice/command/next'
+      )
 
+      if (!response.ok) return
+
+      const data = await response.json()
+
+      if (!data.command) return
+
+      const commandMap = {
+        layer_explorer: 'layers',
+        training_monitor: 'training',
+        model_comparison: 'comparison',
+        xai_explorer: 'xai',
+        tensorboard: 'tensorboard',
+      } as const
+
+      const targetTab =
+        commandMap[data.command as keyof typeof commandMap]
+
+      if (targetTab) {
+        setVoiceTab(targetTab)
+        setActivePage('Research')
+      }
+    } catch (error) {
+      // Backend may be temporarily unavailable.
+    }
+  }
+
+  const interval = window.setInterval(
+    checkVoiceCommands,
+    700
+  )
+
+  return () => window.clearInterval(interval)
+}, [])
   // Debug: check whether the original image URL reaches App
   console.log('IMAGE URL IN APP:', originalImageUrl)
 
@@ -298,6 +341,9 @@ function App() {
               selectedModel={activeModel?.label ?? selectedModel}
             />
           )}
+         {activePage === 'Research' && (
+  <ResearchPage voiceTab={voiceTab} />
+)}
         </main>
       </div>
 

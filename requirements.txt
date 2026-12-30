@@ -30,7 +30,9 @@ fastapi
 uvicorn
 python-multipart
 pydantic
-
+# Voice Interface
+gradio==6.34.0
+faster-whisper==1.2.1
 # Configuration and Utilities
 pyyaml
 tqdm

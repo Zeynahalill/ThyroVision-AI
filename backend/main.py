@@ -1,9 +1,11 @@
 
 from fastapi import FastAPI
+from backend.routes.voice import router as voice_router
 from fastapi.middleware.cors import CORSMiddleware
-
+from backend.routes.training import router as training_router
 from backend.routes.predict import router as predict_router
-
+from backend.routes.research import router as research_router
+from backend.routes.model_comparison import router as model_comparison_router
 app = FastAPI(
     title="ThyroVision AI API",
     description="Backend API for thyroid ultrasound analysis",
@@ -26,8 +28,10 @@ allow_origins=[
 )
 
 app.include_router(predict_router)
-
-
+app.include_router(research_router)
+app.include_router(training_router)
+app.include_router(model_comparison_router)
+app.include_router(voice_router)
 @app.get("/")
 def root():
     return {
