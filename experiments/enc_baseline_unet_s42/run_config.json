@@ -1,0 +1,56 @@
+{
+  "training_config": {
+    "model": "unet",
+    "encoder": null,
+    "encoder_variant": null,
+    "pretrained": true,
+    "encoder_weights_path": null,
+    "input_norm": "encoder",
+    "freeze_strategy": "none",
+    "freeze_epochs": 5,
+    "encoder_learning_rate": null,
+    "use_residual": false,
+    "decoder_type": "transpose",
+    "skip_type": "none",
+    "epochs": 1,
+    "batch_size": 8,
+    "image_size": 128,
+    "learning_rate": 0.0001,
+    "run_name": "enc_baseline_unet_s42",
+    "image_filter": "none",
+    "seed": 42,
+    "deterministic": true,
+    "device": "cuda",
+    "num_workers": 2,
+    "data_root": "data/raw/tn3k",
+    "split_file": "data/splits/tn3k_split.json",
+    "checkpoint_root": "training/checkpoints",
+    "experiment_root": "experiments",
+    "tensorboard": true
+  },
+  "model_config": {
+    "model": "unet",
+    "use_residual": false,
+    "in_channels": 1,
+    "out_channels": 1,
+    "features": [
+      32,
+      64,
+      128,
+      256
+    ]
+  },
+  "environment": {
+    "python": "3.10.11",
+    "os": "Windows-10-10.0.26300-SP0",
+    "torch": "2.9.1+cu128",
+    "device": "cuda",
+    "timm": "1.0.32",
+    "albumentations": "2.0.8",
+    "gpu": "NVIDIA GeForce RTX 4060 Laptop GPU",
+    "cuda": "12.8",
+    "cudnn": 91002
+  },
+  "split_sha256": "8151bcce947d0b257f5d606fe0ff5f2e7446538eb187bff8c529ffca1f113e73",
+  "parameters": 7762465
+}

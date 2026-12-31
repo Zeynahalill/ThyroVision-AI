@@ -1,0 +1,72 @@
+{
+  "environment": {
+    "torch": "2.16.0+cu132",
+    "device": "cpu",
+    "cpu": "x86_64",
+    "threads": 1,
+    "os": "Linux-6.18.44-fc-v5796-x86_64-with-glibc2.39",
+    "image_size": 256,
+    "batch_size": 1,
+    "warmup": 5,
+    "runs": 30,
+    "decoder": "transpose",
+    "skip": "none"
+  },
+  "results": [
+    {
+      "model": "U-Net (baseline)",
+      "dtype": "fp32",
+      "params_m": 7.762465,
+      "size_mb": 29.634052276611328,
+      "gflops": 24.066916352,
+      "latency_ms": 340.05501099999265,
+      "latency_p95_ms": 378.67435575002446,
+      "fps": 2.9407006738683865,
+      "gpu_peak_mb": null
+    },
+    {
+      "model": "U-Net vgg19_bn",
+      "dtype": "fp32",
+      "params_m": 24.134481,
+      "size_mb": 92.11771774291992,
+      "gflops": 59.001274368,
+      "latency_ms": 683.7197943000054,
+      "latency_p95_ms": 700.068292749927,
+      "fps": 1.4625874639534215,
+      "gpu_peak_mb": null
+    },
+    {
+      "model": "U-Net mobilenetv2_100",
+      "dtype": "fp32",
+      "params_m": 4.184913,
+      "size_mb": 16.094791412353516,
+      "gflops": 5.121359872,
+      "latency_ms": 118.55324753332752,
+      "latency_p95_ms": 121.94362209999099,
+      "fps": 8.435028316865646,
+      "gpu_peak_mb": null
+    },
+    {
+      "model": "U-Net mobilenetv3_large_100",
+      "dtype": "fp32",
+      "params_m": 5.555361,
+      "size_mb": 21.29531478881836,
+      "gflops": 5.017902848,
+      "latency_ms": 113.26412259997294,
+      "latency_p95_ms": 117.72579189996577,
+      "fps": 8.828921083261354,
+      "gpu_peak_mb": null
+    },
+    {
+      "model": "U-Net mobilenetv4_conv_small",
+      "dtype": "fp32",
+      "params_m": 3.844785,
+      "size_mb": 14.762836456298828,
+      "gflops": 5.155987456,
+      "latency_ms": 115.00821343331609,
+      "latency_p95_ms": 135.01688165003998,
+      "fps": 8.695031164707368,
+      "gpu_peak_mb": null
+    }
+  ]
+}

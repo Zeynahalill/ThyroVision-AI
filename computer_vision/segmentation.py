@@ -5,6 +5,7 @@ measurements. Reads checkpoints saved by training/train.py:
     Task 02: model_config = {in_channels, out_channels, features}            -> U-Net
     Task 03: model_config = {model, use_residual, in_channels, ...}         -> any of the 3
     V2:      model_config = {model: unet_v2, decoder_type, skip_type, ...}  -> U-Net V2
+    V2:      model_config = {model: unet_encoder, encoder, ...}             -> pretrained-encoder U-Net
 
 Usage:
     python -m computer_vision.segmentation --checkpoint training/checkpoints/best_model.pth \
@@ -63,6 +64,13 @@ class Segmenter:
 def build_model(config: dict) -> tuple[torch.nn.Module, str]:
     """Rebuild the architecture stored in a checkpoint's model_config."""
     cfg = dict(config)
+    if cfg.get("model") == "unet_encoder":
+        from models.encoders import build_encoder_unet_from_config
+
+        return (
+            build_encoder_unet_from_config(cfg),
+            f"unet_{cfg['encoder_variant']}_{cfg['decoder_type']}_{cfg['skip_type']}",
+        )
     name = cfg.pop("model", "unet")  # Task 02 checkpoints have no name: plain U-Net
     use_residual = cfg.pop("use_residual", False)
     # Only U-Net V2 uses these. Some checkpoints store them for other models too.

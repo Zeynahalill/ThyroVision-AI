@@ -43,3 +43,6 @@ build/
 # Cache
 .pytest_cache/
 .ipynb_checkpoints/
+
+# TensorBoard event files
+experiments/**/tensorboard/
