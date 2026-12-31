@@ -10,6 +10,7 @@ import torch
 from models.baseline.unet import UNet
 from models.advanced.attention_unet import AttentionUNet
 from models.advanced.unet_plus_plus import UNetPlusPlus
+from models.v2 import UNetV2SkipDecoder
 from training.losses import BCEDiceLoss
 from training.validation import validate
 from data_engineering import get_dataloaders
@@ -27,7 +28,12 @@ def set_seed(seed=42):
         torch.cuda.manual_seed_all(seed)
 
 
-def build_model(model_name, use_residual=False):
+def build_model(
+    model_name,
+    use_residual=False,
+    decoder_type="transpose",
+    skip_type="none"
+):
     """Instantiate the selected segmentation architecture."""
 
     if model_name == "unet":
@@ -51,6 +57,14 @@ def build_model(model_name, use_residual=False):
             out_channels=1,
             features=(32, 64, 128, 256),
             use_residual=use_residual
+        )
+
+    if model_name == "unet_v2":
+        return UNetV2SkipDecoder(
+            in_channels=1,
+            out_channels=1,
+            decoder_type=decoder_type,
+            skip_type=skip_type
         )
 
     raise ValueError(f"Unknown model: {model_name}")
@@ -134,6 +148,9 @@ def main(args):
     print("CUDA:", torch.version.cuda)
     print("Model:", args.model)
     print("Residual Blocks:", args.use_residual)
+    if args.model == "unet_v2":
+        print("Decoder Type:", args.decoder_type)
+        print("Skip Type:", args.skip_type)
     print("Epochs:", args.epochs)
     print("Batch size:", args.batch_size)
     print("Image size:", args.image_size)
@@ -152,7 +169,9 @@ def main(args):
     # Initialize the selected segmentation model
     model = build_model(
         args.model,
-        use_residual=args.use_residual
+        use_residual=args.use_residual,
+        decoder_type=args.decoder_type,
+        skip_type=args.skip_type
     ).to(device)
 
     # Initialize the combined segmentation loss
@@ -265,7 +284,9 @@ def main(args):
                 "use_residual": args.use_residual,
                 "in_channels": 1,
                 "out_channels": 1,
-                "features": (32, 64, 128, 256)
+                "features": (32, 64, 128, 256),
+                "decoder_type": args.decoder_type,
+                "skip_type": args.skip_type
             },
             "training_config": vars(args)
         }
@@ -310,9 +331,21 @@ if __name__ == "__main__":
         "--model",
         type=str,
         default="unet",
-        choices=["unet", "attention_unet", "unet_plus_plus"]
+        choices=["unet", "attention_unet", "unet_plus_plus", "unet_v2"]
     )
     parser.add_argument("--use-residual", action="store_true")
+    parser.add_argument(
+        "--decoder-type",
+        type=str,
+        default="transpose",
+        choices=["transpose", "bilinear"]
+    )
+    parser.add_argument(
+        "--skip-type",
+        type=str,
+        default="none",
+        choices=["none", "se", "cbam"]
+    )
     parser.add_argument("--epochs", type=int, default=50)
     parser.add_argument("--batch-size", type=int, default=8)
     parser.add_argument("--image-size", type=int, default=256)
