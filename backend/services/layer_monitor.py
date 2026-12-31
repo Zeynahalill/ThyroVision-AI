@@ -59,6 +59,17 @@ LAYER_CONFIG = {
         "conv0_4",
         "final_conv",
     ],
+    # Used once a trained encoder model is added to the checkpoint catalog.
+    "unet_encoder": [
+        "stem",
+        "bottleneck",
+        "decoders.0",
+        "decoders.1",
+        "decoders.2",
+        "decoders.3",
+        "decoders.4",
+        "head",
+    ],
 }
 
 MODEL_ARCHITECTURES = {

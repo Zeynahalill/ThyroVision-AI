@@ -9,6 +9,7 @@ from models.baseline.unet import UNet
 from models.advanced.attention_unet import AttentionUNet
 from models.advanced.unet_plus_plus import UNetPlusPlus
 from models.v2 import UNetV2SkipDecoder
+from models.encoders import build_encoder_unet_from_config
 from data_engineering import get_dataloaders
 
 
@@ -23,6 +24,8 @@ DEFAULT_TITLES = {
 def build_model_from_config(model_config):
     """Reconstruct the saved segmentation architecture from checkpoint config."""
     cfg = dict(model_config)
+    if cfg.get("model") == "unet_encoder":
+        return build_encoder_unet_from_config(cfg)
     model_name = cfg.pop("model", "unet")
     decoder_type = cfg.pop("decoder_type", "transpose")
     skip_type = cfg.pop("skip_type", "none")
@@ -79,6 +82,11 @@ def main(args):
         decoder_type = model_config.get("decoder_type", "transpose")
         skip_type = model_config.get("skip_type", "none")
         suptitle = f"ThyroVision AI | U-Net V2 ({decoder_type} + {skip_type})"
+    elif model_config.get("model") == "unet_encoder":
+        suptitle = (
+            f"ThyroVision AI | U-Net {model_config['encoder_variant']} "
+            f"({model_config['decoder_type']} + {model_config['skip_type']})"
+        )
     else:
         title = DEFAULT_TITLES.get(args.run_name, args.run_name)
         suptitle = f"ThyroVision AI | {title} Results"

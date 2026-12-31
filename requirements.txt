@@ -2,6 +2,7 @@
 # Deep Learning
 torch
 torchvision
+timm>=1.0.15
 
 # Data Engineering
 numpy

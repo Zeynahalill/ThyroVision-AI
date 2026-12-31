@@ -11,6 +11,7 @@ import torch.nn as nn
 from models.advanced.attention_unet import AttentionUNet
 from models.advanced.unet_plus_plus import UNetPlusPlus
 from models.baseline.unet import UNet
+from models.encoders import ENCODERS, build_encoder_unet_from_config
 from models.v2 import UNetV2SkipDecoder
 
 MODEL_REGISTRY: dict[str, Callable[[dict], nn.Module]] = {
@@ -25,6 +26,7 @@ MODEL_REGISTRY: dict[str, Callable[[dict], nn.Module]] = {
         c["in_channels"], c["out_channels"], tuple(c["features"]),
         c.get("decoder_type", "transpose"), c.get("skip_type", "none"),
     ),
+    "unet_encoder": build_encoder_unet_from_config,
 }
 
 XAI_LAYERS: dict[str, list[str]] = {
@@ -32,6 +34,7 @@ XAI_LAYERS: dict[str, list[str]] = {
     "attention_unet": ["encoder.3", "bottleneck", "decoder_convs.3"],
     "unet_plus_plus": ["conv3_0", "conv4_0", "conv0_4"],
     "unet_v2": ["encoders.3", "bottleneck", "decoders.3"],
+    "unet_encoder": ["bottleneck", "decoders.2", "decoders.4"],
 }
 
 DEFAULT_CONFIG = {"in_channels": 1, "out_channels": 1, "features": (32, 64, 128, 256), "use_residual": False}
@@ -47,6 +50,8 @@ def register_model(name: str, builder: Callable[[dict], nn.Module], xai_layers: 
 def infer_model_name(state: dict) -> str | None:
     """Guess the architecture from weight names (older checkpoints have no model name)."""
     keys = " ".join(state)
+    if "encoder.backbone." in keys:
+        return "unet_encoder"
     if "attention_gates." in keys:
         return "attention_unet"
     if "conv0_4." in keys:
@@ -108,6 +113,9 @@ def load_model(
     if name == "unet_v2":
         info["decoder_type"] = config["decoder_type"]
         info["skip_type"] = config["skip_type"]
+    if name == "unet_encoder":
+        for key in ("encoder", "encoder_variant", "pretrained", "decoder_type", "skip_type"):
+            info[key] = config.get(key)
     return model, info
 
 
@@ -117,6 +125,18 @@ def display_name(info: dict) -> str:
         skip = info.get("skip_type", "none")
         suffix = "" if skip == "none" else f" {skip.upper()}"
         return f"U-Net V2 {info.get('decoder_type', 'transpose').title()}{suffix}"
+    if info["model"] == "unet_encoder":
+        labels = {"vgg19": "VGG19", "mobilenetv2": "MobileNetV2", "mobilenetv3": "MobileNetV3",
+                  "mobilenetv4": "MobileNetV4"}
+        parts = ["U-Net", labels[info["encoder"]]]
+        if info.get("encoder_variant") != ENCODERS[info["encoder"]][0]:
+            parts.append(info["encoder_variant"])
+        parts.append(info.get("decoder_type", "transpose").title())
+        if info.get("skip_type", "none") != "none":
+            parts.append(info["skip_type"].upper())
+        if not info.get("pretrained"):
+            parts.append("Scratch")
+        return " ".join(parts)
     names = {"unet": "U-Net", "attention_unet": "Attention U-Net", "unet_plus_plus": "U-Net++"}
     base = names.get(info["model"], info["model"])
     return f"Residual {base}" if info.get("use_residual") else base

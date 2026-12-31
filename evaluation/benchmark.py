@@ -140,6 +140,7 @@ def run_benchmark(
     bf16_speed: bool = False,
     out_dir: str | Path | None = None,
     log=print,
+    isolate_memory: bool = False,
 ) -> tuple[list[dict], dict]:
     dev = pick_device(device)
     dataset = get_datasets(root, split_file, image_size=image_size, augment=False)[subset]
@@ -152,7 +153,8 @@ def run_benchmark(
     rows = []
     for ckpt in checkpoints:
         path, _, model_name = str(ckpt).partition("@")
-        model, info = load_model(path, dev, model_name or None)
+        # isolate_memory keeps only the runner's copy on the GPU, so gpu_peak_mb counts one model
+        model, info = load_model(path, "cpu" if isolate_memory else dev, model_name or None)
         name = display_name(info)
         reference = None
         for precision in precisions:
