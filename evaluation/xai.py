@@ -114,7 +114,7 @@ def explain_samples(model, dataset, indices: list[int], layers: list[str], devic
 def main() -> None:
     p = argparse.ArgumentParser(description="Seg-Grad-CAM heatmaps for a trained model.")
     p.add_argument("--checkpoint", required=True)
-    p.add_argument("--model", help="only for weights-only files: unet, attention_unet, unet_plus_plus")
+    p.add_argument("--model", help="only for weights-only files: unet, attention_unet, unet_plus_plus, unet_v2")
     p.add_argument("--residual", action="store_true", help="only for weights-only files")
     p.add_argument("--subset", default="val", choices=["val", "test"])
     p.add_argument("--layers", nargs="+", help="module names; default depends on the model")

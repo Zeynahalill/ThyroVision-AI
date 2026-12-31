@@ -4,6 +4,7 @@ Returns the predicted mask at the ORIGINAL image size, ready for contours and
 measurements. Reads checkpoints saved by training/train.py:
     Task 02: model_config = {in_channels, out_channels, features}            -> U-Net
     Task 03: model_config = {model, use_residual, in_channels, ...}         -> any of the 3
+    V2:      model_config = {model: unet_v2, decoder_type, skip_type, ...}  -> U-Net V2
 
 Usage:
     python -m computer_vision.segmentation --checkpoint training/checkpoints/best_model.pth \
@@ -64,6 +65,9 @@ def build_model(config: dict) -> tuple[torch.nn.Module, str]:
     cfg = dict(config)
     name = cfg.pop("model", "unet")  # Task 02 checkpoints have no name: plain U-Net
     use_residual = cfg.pop("use_residual", False)
+    # Only U-Net V2 uses these. Some checkpoints store them for other models too.
+    decoder_type = cfg.pop("decoder_type", "transpose")
+    skip_type = cfg.pop("skip_type", "none")
     if name == "unet":
         from models.baseline.unet import UNet
 
@@ -76,6 +80,11 @@ def build_model(config: dict) -> tuple[torch.nn.Module, str]:
         from models.advanced.unet_plus_plus import UNetPlusPlus
 
         return UNetPlusPlus(**cfg, use_residual=use_residual), name + ("_res" if use_residual else "")
+    if name == "unet_v2":
+        from models.v2 import UNetV2SkipDecoder
+
+        model = UNetV2SkipDecoder(**cfg, decoder_type=decoder_type, skip_type=skip_type)
+        return model, f"{name}_{decoder_type}_{skip_type}"
     raise ValueError(f"Unknown model in checkpoint: {name!r}")
 
 

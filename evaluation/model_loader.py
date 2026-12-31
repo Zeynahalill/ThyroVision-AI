@@ -11,6 +11,7 @@ import torch.nn as nn
 from models.advanced.attention_unet import AttentionUNet
 from models.advanced.unet_plus_plus import UNetPlusPlus
 from models.baseline.unet import UNet
+from models.v2 import UNetV2SkipDecoder
 
 MODEL_REGISTRY: dict[str, Callable[[dict], nn.Module]] = {
     "unet": lambda c: UNet(c["in_channels"], c["out_channels"], tuple(c["features"])),
@@ -20,12 +21,17 @@ MODEL_REGISTRY: dict[str, Callable[[dict], nn.Module]] = {
     "unet_plus_plus": lambda c: UNetPlusPlus(
         c["in_channels"], c["out_channels"], tuple(c["features"]), c.get("use_residual", False)
     ),
+    "unet_v2": lambda c: UNetV2SkipDecoder(
+        c["in_channels"], c["out_channels"], tuple(c["features"]),
+        c.get("decoder_type", "transpose"), c.get("skip_type", "none"),
+    ),
 }
 
 XAI_LAYERS: dict[str, list[str]] = {
     "unet": ["encoder.3", "bottleneck", "decoder.7"],
     "attention_unet": ["encoder.3", "bottleneck", "decoder_convs.3"],
     "unet_plus_plus": ["conv3_0", "conv4_0", "conv0_4"],
+    "unet_v2": ["encoders.3", "bottleneck", "decoders.3"],
 }
 
 DEFAULT_CONFIG = {"in_channels": 1, "out_channels": 1, "features": (32, 64, 128, 256), "use_residual": False}
@@ -45,9 +51,18 @@ def infer_model_name(state: dict) -> str | None:
         return "attention_unet"
     if "conv0_4." in keys:
         return "unet_plus_plus"
+    if "encoders." in keys and "decoders." in keys:
+        return "unet_v2"
     if "decoder." in keys and "bottleneck." in keys:
         return "unet"
     return None
+
+
+def infer_v2_options(state: dict) -> dict:
+    """Recover decoder and skip types from U-Net V2 weight names."""
+    keys = " ".join(state)
+    skip = "cbam" if ".skip_block.spatial_conv." in keys else "se" if ".skip_block.fc." in keys else "none"
+    return {"decoder_type": "bilinear" if ".up.1." in keys else "transpose", "skip_type": skip}
 
 
 def load_model(
@@ -73,6 +88,8 @@ def load_model(
         config["use_residual"] = any(".shortcut" in k for k in state)
     name = config.get("model") or infer_model_name(state)
     config["model"] = name
+    if name == "unet_v2":
+        config = {**infer_v2_options(state), **config}
     if name not in MODEL_REGISTRY:
         raise ValueError(f"Unknown model {name!r}. Pass model_name, one of {sorted(MODEL_REGISTRY)}")
 
@@ -88,10 +105,18 @@ def load_model(
         "val_dice": ckpt.get("dice"),
         "xai_layers": XAI_LAYERS.get(name, []),
     }
+    if name == "unet_v2":
+        info["decoder_type"] = config["decoder_type"]
+        info["skip_type"] = config["skip_type"]
     return model, info
 
 
 def display_name(info: dict) -> str:
+    if info["model"] == "unet_v2":
+        # Distinct per variant: the name is also used in output file names.
+        skip = info.get("skip_type", "none")
+        suffix = "" if skip == "none" else f" {skip.upper()}"
+        return f"U-Net V2 {info.get('decoder_type', 'transpose').title()}{suffix}"
     names = {"unet": "U-Net", "attention_unet": "Attention U-Net", "unet_plus_plus": "U-Net++"}
     base = names.get(info["model"], info["model"])
     return f"Residual {base}" if info.get("use_residual") else base

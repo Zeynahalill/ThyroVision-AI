@@ -36,6 +36,14 @@ def build_model(
 ):
     """Instantiate the selected segmentation architecture."""
 
+    if model_name == "unet_v2":
+        if use_residual:
+            raise ValueError("--use-residual is not supported by unet_v2.")
+    elif decoder_type != "transpose" or skip_type != "none":
+        raise ValueError(
+            "--decoder-type and --skip-type only apply to --model unet_v2."
+        )
+
     if model_name == "unet":
         return UNet(
             in_channels=1,
@@ -68,6 +76,24 @@ def build_model(
         )
 
     raise ValueError(f"Unknown model: {model_name}")
+
+
+def build_model_config(args):
+    """Architecture settings stored in the checkpoint to rebuild the model."""
+
+    config = {
+        "model": args.model,
+        "use_residual": args.use_residual,
+        "in_channels": 1,
+        "out_channels": 1,
+        "features": (32, 64, 128, 256)
+    }
+
+    if args.model == "unet_v2":
+        config["decoder_type"] = args.decoder_type
+        config["skip_type"] = args.skip_type
+
+    return config
 
 
 def train_one_epoch(
@@ -279,15 +305,7 @@ def main(args):
             "iou": metrics["iou"],
             "train_loss": train_loss,
             "val_loss": metrics["loss"],
-            "model_config": {
-                "model": args.model,
-                "use_residual": args.use_residual,
-                "in_channels": 1,
-                "out_channels": 1,
-                "features": (32, 64, 128, 256),
-                "decoder_type": args.decoder_type,
-                "skip_type": args.skip_type
-            },
+            "model_config": build_model_config(args),
             "training_config": vars(args)
         }
 
