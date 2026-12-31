@@ -7,20 +7,12 @@ from computer_vision.pipeline import Analyzer, decode_image
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
 CHECKPOINTS = {
-    "baseline_unet_v1": (
-        PROJECT_ROOT / "training/checkpoints/baseline_unet_v1/best_model.pth"
-    ),
-    "attention_unet_v1": (
-        PROJECT_ROOT / "training/checkpoints/attention_unet_v1/best_model.pth"
-    ),
-    "res_attention_unet_v1": (
-        PROJECT_ROOT / "training/checkpoints/res_attention_unet_v1/best_model.pth"
-    ),
-    "unet_plus_plus_v1": (
-        PROJECT_ROOT / "training/checkpoints/unet_plus_plus_v1/best_model.pth"
-    ),
+    # These files are local model artifacts and are intentionally ignored by Git.
+    "baseline_unet_v1": PROJECT_ROOT / "training/checkpoints/best_model.pth",
+    "attention_unet_v1": PROJECT_ROOT / "training/checkpoints/attention_unet_best.pth",
+    "res_attention_unet_v1": PROJECT_ROOT / "training/checkpoints/res_attention_unet_best.pth",
+    "unet_plus_plus_v1": PROJECT_ROOT / "training/checkpoints/unet_plus_plus_best.pth",
 }
-
 # Keep support for a custom Baseline checkpoint path.
 CHECKPOINTS["baseline_unet_v1"] = Path(
     os.getenv(
