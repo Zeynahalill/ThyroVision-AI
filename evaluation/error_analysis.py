@@ -133,7 +133,7 @@ def summarize(rows: list[dict], worst_k: int) -> dict:
 def main() -> None:
     p = argparse.ArgumentParser(description="Find failed masks and draw error maps.")
     p.add_argument("--checkpoint", required=True)
-    p.add_argument("--model", help="only for weights-only files: unet, attention_unet, unet_plus_plus")
+    p.add_argument("--model", help="only for weights-only files: unet, attention_unet, unet_plus_plus, unet_v2")
     p.add_argument("--residual", action="store_true", help="only for weights-only files")
     p.add_argument("--subset", default="val", choices=["val", "test"])
     p.add_argument("--worst", type=int, default=12, help="number of worst images to draw")

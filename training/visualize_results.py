@@ -8,6 +8,7 @@ import torch
 from models.baseline.unet import UNet
 from models.advanced.attention_unet import AttentionUNet
 from models.advanced.unet_plus_plus import UNetPlusPlus
+from models.v2 import UNetV2SkipDecoder
 from data_engineering import get_dataloaders
 
 
@@ -23,6 +24,8 @@ def build_model_from_config(model_config):
     """Reconstruct the saved segmentation architecture from checkpoint config."""
     cfg = dict(model_config)
     model_name = cfg.pop("model", "unet")
+    decoder_type = cfg.pop("decoder_type", "transpose")
+    skip_type = cfg.pop("skip_type", "none")
 
     if model_name == "unet":
         cfg.pop("use_residual", None)
@@ -33,6 +36,16 @@ def build_model_from_config(model_config):
 
     if model_name == "unet_plus_plus":
         return UNetPlusPlus(**cfg)
+
+    if model_name == "unet_v2":
+        cfg.pop("use_residual", None)
+        return UNetV2SkipDecoder(
+            in_channels=cfg.get("in_channels", 1),
+            out_channels=cfg.get("out_channels", 1),
+            features=cfg.get("features", (32, 64, 128, 256)),
+            decoder_type=decoder_type,
+            skip_type=skip_type,
+        )
 
     raise ValueError(f"Unknown model in checkpoint: {model_name}")
 
@@ -45,7 +58,6 @@ def main(args):
         / "best_model.pth"
     )
     output_dir = Path("experiments") / args.run_name
-    title = args.title or DEFAULT_TITLES.get(args.run_name, args.run_name)
 
     # Select the available computing device
     device = torch.device(
@@ -59,9 +71,21 @@ def main(args):
         weights_only=True
     )
 
+    model_config = checkpoint["model_config"]
+
+    if args.title:
+        suptitle = f"ThyroVision AI | {args.title} Results"
+    elif model_config.get("model") == "unet_v2":
+        decoder_type = model_config.get("decoder_type", "transpose")
+        skip_type = model_config.get("skip_type", "none")
+        suptitle = f"ThyroVision AI | U-Net V2 ({decoder_type} + {skip_type})"
+    else:
+        title = DEFAULT_TITLES.get(args.run_name, args.run_name)
+        suptitle = f"ThyroVision AI | {title} Results"
+
     # Reconstruct the original model architecture
     model = build_model_from_config(
-        checkpoint["model_config"]
+        model_config
     ).to(device)
 
     model.load_state_dict(
@@ -167,7 +191,7 @@ def main(args):
             ax.axis("off")
 
     fig.suptitle(
-        f"ThyroVision AI | {title} Results",
+        suptitle,
         fontsize=18,
         fontweight="bold"
     )
