@@ -13,6 +13,7 @@ from models.advanced.unet_plus_plus import UNetPlusPlus
 from training.losses import BCEDiceLoss
 from training.validation import validate
 from data_engineering import get_dataloaders
+from data_engineering.filters import FILTER_NAMES
 
 
 def set_seed(seed=42):
@@ -114,7 +115,7 @@ def train_one_epoch(
 def main(args):
 
     # Initialize random seeds
-    set_seed(42)
+    set_seed(args.seed)
 
     # Require a CUDA-compatible GPU
     if not torch.cuda.is_available():
@@ -140,7 +141,9 @@ def main(args):
     # Load the shared TN3K dataset pipeline
     loaders = get_dataloaders(
         batch_size=args.batch_size,
-        image_size=args.image_size
+        image_size=args.image_size,
+        seed=args.seed,
+        image_filter=args.image_filter
     )
 
     train_loader = loaders["train"]
@@ -319,6 +322,9 @@ if __name__ == "__main__":
     parser.add_argument(
         "--run-name", type=str, default="baseline_unet"
     )
+
+    parser.add_argument("--image-filter", choices=FILTER_NAMES, default="none")
+    parser.add_argument("--seed", type=int, default=42)
 
     args = parser.parse_args()
 

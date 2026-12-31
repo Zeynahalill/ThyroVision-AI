@@ -10,6 +10,7 @@ import torch
 from torch.utils.data import DataLoader, Dataset
 
 from .augmentation import build_transforms, to_tensors
+from .filters import apply_filter
 from .preprocessing import read_image, read_mask
 from .split_dataset import load_split
 
@@ -28,6 +29,7 @@ class TN3KDataset(Dataset):
         split_file: str | Path = DEFAULT_SPLIT_FILE,
         transform=None,
         in_channels: int = 1,
+        image_filter: str = "none",
     ):
         if subset not in SUBSETS:
             raise ValueError(f"subset must be one of {SUBSETS}, got {subset!r}")
@@ -37,6 +39,7 @@ class TN3KDataset(Dataset):
         self.records = self.split[subset]
         self.transform = transform
         self.in_channels = in_channels
+        self.image_filter = image_filter
 
     @property
     def stats(self) -> dict:
@@ -52,6 +55,7 @@ class TN3KDataset(Dataset):
 
     def __getitem__(self, index: int) -> dict:
         image, mask = self.load_raw(index)
+        image = apply_filter(image, self.image_filter)
         orig_size = torch.tensor(image.shape[:2], dtype=torch.long)
         if self.transform is not None:
             out = self.transform(image=image, mask=mask)
@@ -80,6 +84,7 @@ def get_datasets(
     in_channels: int = 1,
     resize_mode: str = "resize",
     augment: bool = True,
+    image_filter: str = "none",
 ) -> dict[str, TN3KDataset]:
     stats = load_split(split_file)["stats"]
     datasets = {}
@@ -92,7 +97,7 @@ def get_datasets(
             resize_mode=resize_mode,
             augment=augment,
         )
-        datasets[subset] = TN3KDataset(root, subset, split_file, tf, in_channels)
+        datasets[subset] = TN3KDataset(root, subset, split_file, tf, in_channels, image_filter)
     return datasets
 
 
@@ -106,9 +111,10 @@ def get_dataloaders(
     augment: bool = True,
     num_workers: int = 2,
     seed: int = 42,
+    image_filter: str = "none",
 ) -> dict[str, DataLoader]:
     """Train/val/test loaders. On Windows call inside `if __name__ == "__main__":`."""
-    datasets = get_datasets(root, split_file, image_size, in_channels, resize_mode, augment)
+    datasets = get_datasets(root, split_file, image_size, in_channels, resize_mode, augment, image_filter)
     generator = torch.Generator().manual_seed(seed)
     common = dict(
         batch_size=batch_size,

@@ -21,6 +21,7 @@ import numpy as np
 import torch
 
 from data_engineering.augmentation import build_transforms, restore_mask
+from data_engineering.filters import apply_filter
 from data_engineering.preprocessing import read_image, read_mask
 from data_engineering.split_dataset import load_split
 
@@ -38,6 +39,7 @@ class Segmenter:
     mean: float
     std: float
     name: str
+    image_filter: str = "none"
 
     def predict_proba(self, image: np.ndarray) -> np.ndarray:
         """uint8 grayscale (H, W) -> nodule probability (H, W) float32 at original size."""
@@ -45,7 +47,7 @@ class Segmenter:
             train=False, image_size=self.image_size, mean=self.mean, std=self.std,
             resize_mode=self.resize_mode,
         )
-        x = torch.from_numpy(tf(image=image)["image"]).float()[None, None].to(self.device)
+        x = torch.from_numpy(tf(image=apply_filter(image, self.image_filter))["image"]).float()[None, None].to(self.device)
         with torch.inference_mode():
             prob = torch.sigmoid(self.model(x))[0, 0].float().cpu().numpy()
         # restore_mask works on uint8; keep 0..255 precision for the probabilities
@@ -100,6 +102,7 @@ def load_segmenter(
         mean=float(stats["mean"]),
         std=float(stats["std"]),
         name=name,
+        image_filter=train_cfg.get("image_filter", "none"),
     )
 
 
