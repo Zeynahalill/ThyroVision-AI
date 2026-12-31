@@ -1,0 +1,29 @@
+{
+  "images": {
+    "train": 2439,
+    "val": 440,
+    "test": 614
+  },
+  "problems": [],
+  "unpaired_files": {},
+  "flags": {
+    "train": {
+      "calipers": 747,
+      "cut_off": 280,
+      "low_contrast": 242,
+      "small": 236,
+      "multi_nodule": 194,
+      "blurry": 125,
+      "dark": 124
+    },
+    "val": {
+      "calipers": 129,
+      "small": 55,
+      "low_contrast": 48,
+      "cut_off": 43,
+      "multi_nodule": 30,
+      "dark": 25,
+      "blurry": 20
+    }
+  }
+}
