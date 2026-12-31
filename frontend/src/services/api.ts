@@ -41,7 +41,43 @@ export interface PredictionResponse {
   mask_base64: string | null
   overlay_base64: string | null
 }
+export interface ResearchModel {
+  id: string
+  name: string
+  architecture: string
+  algorithm: string
+  description: string
+  components: string[]
 
+  parameters: number
+
+  model_config: {
+    model: string
+    use_residual: boolean
+    in_channels: number
+    out_channels: number
+    features: number[]
+  }
+
+  training_config: {
+    epochs: number
+    batch_size: number
+    image_size: number
+    learning_rate: number
+  }
+
+  metrics: {
+    dice: number
+    iou: number
+    val_loss: number
+  }
+
+  checkpoint_available: boolean
+}
+
+export interface ResearchModelsResponse {
+  models: ResearchModel[]
+}
 const API_URL = 'http://127.0.0.1:8000'
 
 export async function predictImage(
@@ -66,4 +102,17 @@ export async function predictImage(
   }
 
   return data as PredictionResponse
+}
+export async function getResearchModels(): Promise<ResearchModelsResponse> {
+  const response = await fetch(`${API_URL}/research/models`)
+
+  const data = await response.json()
+
+  if (!response.ok) {
+    throw new Error(
+      data.detail || 'Failed to load research models.'
+    )
+  }
+
+  return data as ResearchModelsResponse
 }
